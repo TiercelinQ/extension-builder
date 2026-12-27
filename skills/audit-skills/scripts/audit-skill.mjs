@@ -307,8 +307,8 @@ function auditOne(item, forbid) {
   // Secrets and forbidden patterns.
   for (const [rel, content] of texts) {
 const linesOf = (re) => [...content.matchAll(re)].slice(0, 3).map((h) => content.slice(0, h.index).split('\n').length).join(', ');
-    const certain = linesOf(/\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/g);
-    const likely = linesOf(/(api[_-]?key|secret|password|token)\s*[:=]\s*['"]?[A-Za-z0-9_-]{16,}/gi);
+    const certain = linesOf(/\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{20,}|\bxox[abeprs]-[\w-]{10,}|\bAIza[\w-]{30,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/g);
+    const likely = linesOf(/(?:(?:api[_-]?key|[_-]key|secret|password|token)["']?\s*[:=]\s*['"]?|\bBearer\s+)[A-Za-z0-9_-]{16,}/gi);
     if (certain) add('SEC-01', 'security', 'blocker', `Secret in ${rel}, line(s) ${certain}.`, 'Revoke it, remove it and use an environment variable.');
     else if (likely) add('SEC-01', 'security', 'review', `Possible secret in ${rel}, line(s) ${likely}.`, 'If it is real: revoke it, remove it and use an environment variable.');
     for (const [id, severity, re, message, fix] of SECURITY_PATTERNS) {

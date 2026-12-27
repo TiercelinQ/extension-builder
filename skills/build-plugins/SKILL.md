@@ -104,10 +104,12 @@ Conversion from `.claude/`: read `references/conversion.md` and follow it. Copyi
 4. After a change: `/reload-plugins`.
 5. `/plugin`: Installed tab (components found), Errors tab. `claude plugin list`. MCP server: `/mcp`.
 
+Steps 3 and 4, `/plugin` and `/mcp` are typed by the user: give the commands, and report them as not done until the user answers.
+
 ### 5. Test with the user
 
 - Have each shipped component invoked and each hook triggered.
-- Measure the real effect on Claude: `claude plugin eval` (with and without the plugin).
+- If the plugin has eval cases (`evals/`), have the user run `claude plugin eval ./my-plugin` in a terminal to measure its effect on Claude: the first run asks for trust.
 
 ### 6. Share
 
