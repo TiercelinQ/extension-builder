@@ -1,11 +1,16 @@
 # extension-builder
 
+[![License: MIT](https://img.shields.io/github/license/TiercelinQ/extension-builder)](LICENSE)
+[![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-D97757)](https://code.claude.com/docs/en/plugins/create)
+![Plugin version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FTiercelinQ%2Fextension-builder%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=blue)
+![Node.js 20+](https://img.shields.io/badge/node-%3E%3D20-339933)
+
 Guided workflows to create, audit and package Claude Code skills, subagents, hooks and plugins. Each skill asks its questions first, shows a plan, then produces and checks the files.
 
 ## Requirements
 
 - Claude Code or Cursor
-- Node.js, for the audit script, the plugin check and the hook
+- Node.js 20 or later, for the audit script, the plugin check and the hook
 
 ## Install in Claude Code
 
