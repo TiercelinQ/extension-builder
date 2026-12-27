@@ -60,7 +60,7 @@ Event by need:
 
 Ask everything in one message:
 
-- `AskUserQuestion`: event (the likely candidates, recommended first), block or only inform, scope (user, shared project, local project, plugin, skill, subagent), OS.
+- `AskUserQuestion`: event (the likely candidates, recommended first), block or only inform, scope (user, shared project, local project, or component: plugin, skill or subagent), OS.
 - Free text: matcher, exact action.
 
 ### 2. Plan
@@ -68,6 +68,8 @@ Ask everything in one message:
 Announce: script, configuration block and target file, test outside Claude, verification inside Claude. Validation through `AskUserQuestion` (options: validate, modify, cancel; validate recommended) if scoping left open choices or the user's rules require plan approval, otherwise proceed.
 
 ### 3. Produce
+
+Order: write the script, test it outside Claude (step 4, point 1), then add the configuration. A faulty policy hook that is already active can block the tools needed to repair it.
 
 Structure: `hooks` > event name > group (optional `matcher`) > `hooks` array of handlers.
 
@@ -95,7 +97,7 @@ Example, a policy hook in `.claude/settings.json` (merge it into the existing `h
 }
 ```
 
-`<PROJECT_DIR>` stands for the `CLAUDE_PROJECT_DIR` variable and `<PLUGIN_ROOT>` for the `CLAUDE_PLUGIN_ROOT` variable (hooks of a plugin). In the real file, write the variable name in braces after a `$`. Never write an absolute path instead.
+`<PROJECT_DIR>` stands for the `CLAUDE_PROJECT_DIR` variable and `<PLUGIN_ROOT>` for the `CLAUDE_PLUGIN_ROOT` variable (hooks of a plugin). In the real file, write the variable name in braces after a `$`. Never write an absolute path instead, except in `~/.claude/settings.json`: neither variable points to that folder, and the file is not shared. There, write the absolute path of the script, with forward slashes.
 
 Handlers:
 
@@ -119,31 +121,31 @@ Script:
 
 - Default: Node, same behavior on Windows, macOS and Linux. For a policy, start from `assets/policy-hook.mjs` (in this skill's folder) and adapt its `check` function. It blocks when it cannot decide.
 - Declare it in exec form, as in the example above. `onFailure` is for a policy only.
-- Bash with `jq` only if the user asks for it: check both with `command -v` first, and start with `set -euo pipefail` and `trap 'exit 2' ERR` for a policy. Otherwise a missing `jq` gives an empty value, the test does not match, and the hook exits 0: everything passes.
+- Bash with `jq` only if the user asks for it: check both with `command -v` before writing it. For a policy, start the script with `command -v jq >/dev/null || exit 2`, then `set -euo pipefail` and `trap 'exit 2' ERR`. The trap does not fire for a command inside an `if`: without the first line, a missing `jq` makes the hook exit 0 and everything passes.
 - An informing hook does the opposite on error: message on stderr, exit 1, which does not block but reports the failure. With exit 0 the failure may stay invisible.
 - Reason on stderr, nothing else on stdout if JSON.
 - A regex on a command is a guard against mistakes, not a security boundary (`rm -r -f` or an alias avoids the template). For a strict ban, add a `deny` permission.
 
 ### 4. Verify
 
-1. Outside Claude: `echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | node hook.mjs; echo $?` on a case that must pass, a case that must block, and invalid JSON (a policy must exit 2). For a hook on commands, repeat with `"tool_name":"PowerShell"`.
-2. Inside Claude: `/hooks` (the hook appears under the right event), then trigger the event.
+1. Outside Claude: `echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | node hook.mjs; echo $?` on a case that must pass, a case that must block, and invalid JSON (a policy must exit 2). For a hook on commands, repeat with `"tool_name":"PowerShell"`. When the test runs in PowerShell, read `$LASTEXITCODE` instead of `$?`, which shows `False` for 1 and for 2.
+2. Inside Claude: `/hooks` (the hook appears under the right event), then trigger the event. If the action is destructive or outward, use a target that is harmless when the hook lets it through and that the rule still covers: an empty folder created in the system temp folder, `git push --dry-run`. Same rule for the tests of step 5.
 3. `Ctrl+O` (transcript), or `claude --debug-file <file in the system temp folder>`.
 
 ### 5. Test with the user
 
-Run three cases: an action that must be blocked, one that must pass, and a deliberately broken hook (missing script) to confirm the effect of `onFailure`.
+Run two cases: an action that must be blocked (or reported) and one that must pass. For a policy hook, add a third: a deliberately broken hook (missing script) to confirm the effect of `onFailure`.
 
 For the broken hook, copy the settings file first, tell the user how to restore it by hand, then restore it right after the test and confirm that the hook works again. With `"onFailure": "block"`, a broken hook also blocks the tools of its matcher, including the one needed to repair it: never run this test on a hook that matches `Edit` or `Write`.
 
 ### 6. Wrap-up
 
-End with: files modified, test commands, remaining uncertainties. For the single next step, use `AskUserQuestion` with the possible follow-ups as options (for example package it in a plugin, add the broken-hook test, nothing more), recommended one first.
+End with: files modified, test commands, remaining uncertainties. For the single next step, use `AskUserQuestion` with the possible follow-ups as options (for example package it in a plugin, nothing more), recommended one first.
 
 ### 7. Troubleshooting
 
 - Does not trigger: wrong event, matcher case, `if` on an event without a tool, invalid JSON, skill hook not yet invoked, `allowManagedHooksOnly` or `strictPluginOnlyCustomization` active.
-- "hook error": unexpected non-zero code, `command not found` (use absolute paths), `node` or `jq` missing, script not executable.
+- "hook error": unexpected non-zero code, `command not found` (executable: check the PATH; script: check its path against step 3), `node` or `jq` missing, script not executable.
 - JSON without effect: text before the JSON (an `echo` from the shell profile), field at the wrong level (`claude --debug`, look for `Hook JSON output had unrecognized keys`).
 - Windows without Git Bash: only 0 and 2 count in shell form on PreToolUse and PermissionRequest. Set `onFailure` and `shell`, or use the exec form with Node.
 - Background process started by the hook: print the decision first, redirect the process stdout and stderr.
