@@ -43,7 +43,7 @@ Start the first reply with a recap of 1 to 2 sentences, in the user's language, 
 
 ## Workflow
 
-Debugging an existing skill or subagent: read its file, start at step 7, then steps 3 to 6.
+Debugging an existing skill or subagent: read its file, start at step 7, then steps 2 to 6.
 
 ### 1. Scope
 
@@ -103,17 +103,17 @@ Subagent:
 
 ### 4. Verify
 
-1. `claude plugin validate <folder>` (`.claude/skills`, `~/.claude/skills` or the agents folder). A success proves little: it accepts a misspelled field, broken YAML, a subagent without `name`, an unknown tool or model.
-2. If the audit-skills skill is installed, always run its script on the result (`node <audit-skills folder>/scripts/audit-skill.mjs <path>`), fix the confirmed findings and run it again. It does not judge the instructions. If it is not installed, check by hand: field names, quotes in the YAML, `name`, permissions.
+1. `claude plugin validate <folder>` (`.claude/skills`, `~/.claude/skills` or the agents folder). A success proves little: it accepts a misspelled field, some invalid YAML (an unquoted `: ` in a value, an unclosed `[`), a subagent without `name`, an unknown tool or model.
+2. If the audit-skills skill is installed, always run its script on the result (`node "${CLAUDE_SKILL_DIR}/../audit-skills/scripts/audit-skill.mjs" <path>`; if the path still starts with a `$` variable, as in Cursor, start from the folder of this SKILL.md), fix the confirmed findings and run it again. It does not judge the instructions. If it is not installed, check by hand: field names, quotes in the YAML, `name`, permissions.
 3. Read again each tool name, model and `permissionMode` value: neither check verifies them.
-4. Skill: `/reload-skills` or a fresh session, "What skills are available?", then `/name`.
+4. Skill: `/reload-skills` or a fresh session, "What skills are available?", then `/name`. In a plugin, the installed copy does not follow the source: start `claude --plugin-dir <plugin root>`, then `/plugin:skill`, and `/reload-plugins` after each change.
 5. Subagent: @-mention `@"name (agent)"`, real task, tools actually restricted.
 6. Diagnosis: `claude --debug`, look for `[names]` (name rejected) and `does not recognize or apply` (unknown field).
 
 ### 5. Test with the user
 
 - Propose three prompts: one that must trigger, one rephrasing, one that must not trigger.
-- After a modification: run the same prompts on the old copy and on the new version, and check that nothing that worked is lost.
+- After a modification: run the same prompts on the old version (the copy, or `git show HEAD:<path>` written to a temporary folder) and on the new one, and check that nothing that worked is lost.
 - Compare with and without the skill, in a fresh session (`skillOverrides` set to `"off"` for a personal or project skill).
 - Tooled measurement: `skill-creator` plugin (on Windows, its description optimization fails with `WinError 10038` and counts each failure as "not triggered": ignore that score, the rest works), or `claude plugin eval` for a skill shipped in a plugin. `/skill-doctor` lists costly or never-used skills.
 
