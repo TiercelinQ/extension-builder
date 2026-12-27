@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+// Checks that `claude plugin validate` does not make: broken paths, files left behind, private files. Read-only.
+// Usage: node check-plugin.mjs <plugin folder> [--source <project folder>]
+//   --source: the project whose .claude/ was converted, to list what has no counterpart in the plugin.
+// Output: JSON on stdout. Exit 0: no error, 1: at least one error, 2: wrong usage.
+// Severity "review": legitimate in some cases, a person or Claude decides. The value of a secret is never printed.
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const PRIVATE = /^(\.env(\..+)?|secrets|settings\.local\.json|\.claude-backup|id_(rsa|ed25519)|.+\.(pem|key|pfx|p12))$/i;
+const TOKEN = /\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
+const ASSIGNED = /(api[_-]?key|secret|password|token)["']?\s*[:=]\s*['"]?[A-Za-z0-9_-]{16,}/gi;
+const MAX_SHOWN = 8;
+
+function usage(msg) {
+  console.error(`${msg}\nUsage: node check-plugin.mjs <plugin folder> [--source <project folder>]`);
+  process.exit(2);
+}
+
+const args = process.argv.slice(2);
+const at = args.indexOf('--source');
+const source = at >= 0 ? args.splice(at, 2)[1] : null;
+if (args.length !== 1) usage('Exactly one plugin folder is expected.');
+if (at >= 0 && !source) usage('--source needs a value.');
+for (const d of [args[0], source]) if (d && !fs.existsSync(d)) usage(`Folder not found: ${d}`);
+const root = path.resolve(args[0]);
+
+const findings = [];
+const add = (id, severity, message, items) => {
+  if (items.length) findings.push({ id, severity, count: items.length, message, items: items.slice(0, MAX_SHOWN) });
+};
+
+// Private files and folders are listed by name and never opened.
+function walk(dir, base, files = [], hidden = []) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === '.git' || e.name === '__pycache__') continue;
+    const full = path.join(dir, e.name);
+    const rel = path.relative(base, full).split(path.sep).join('/');
+    if (PRIVATE.test(e.name)) hidden.push(rel);
+    else if (e.isDirectory()) walk(full, base, files, hidden);
+    else files.push(rel);
+  }
+  return { files, hidden };
+}
+
+const { files, hidden } = walk(root, root);
+add('SHIP-01', 'error', 'Private files in the plugin (not opened). Remove them before sharing.', hidden);
+
+// Every file without a NUL byte is text: a script in bin/ often has no extension.
+const texts = files.map((f) => [f, fs.readFileSync(path.join(root, f))])
+  .filter(([, b]) => !b.includes(0)).map(([f, b]) => [f, b.toString('utf8')]);
+const scan = (re, keep = () => true) => texts.flatMap(([f, t]) => [...t.matchAll(re)]
+  .filter((m) => keep(m, f))
+  .map((m) => ({ f, line: t.slice(0, m.index).split('\n').length, text: m[0] })));
+const show = (hits) => [...new Set(hits.map((h) => `${h.f}:${h.line} ${h.text}`))];
+const where = (hits) => [...new Set(hits.map((h) => `${h.f}:${h.line}`))];
+
+add('SHIP-02', 'error', 'Secret found. Revoke it, then use userConfig with "sensitive": true.', where(scan(TOKEN)));
+add('SHIP-03', 'review', 'Possible secret, or an example value.', where(scan(ASSIGNED)));
+
+const missing = (rel) => !/[<>*{}$]/.test(rel) && !fs.existsSync(path.join(root, rel));
+add('PATH-01', 'error', 'Path under ${CLAUDE_PLUGIN_ROOT} that does not exist.',
+  show(scan(/\$\{CLAUDE_PLUGIN_ROOT\}(?:\\?")?\/([\w@./-]*\w)/g, (m) => missing(m[1]))));
+add('PATH-02', 'error', 'Path from ${CLAUDE_SKILL_DIR} that does not exist.',
+  show(scan(/\$\{CLAUDE_SKILL_DIR\}\/([\w@./-]*\w)/g, (m, f) => /^skills\/[^/]+\//.test(f) && missing(path.posix.join('skills', f.split('/')[1], m[1])))));
+add('PATH-03', 'error', 'Reference relative to the old .claude/ folder. Use ${CLAUDE_PLUGIN_ROOT}/..., or a relative path inside a reference file.',
+  show(scan(/(?<![\w./-])@(references|rules|scripts|docs)\/[\w./-]*\w/g)));
+add('PATH-04', 'review', 'Path of the project. Keep it only if the plugin really targets the user\'s project.',
+  show(scan(/(?<![\w-])\.claude\/[\w./-]*|\$\{?CLAUDE_PROJECT_DIR\}?[\w./-]*/g)));
+
+add('PATH-05', 'review', 'Variable in a file that is read as is: it is not replaced. Use a path relative to this file, unless the text only documents the syntax.',
+  show(scan(/\$\{CLAUDE_(PLUGIN_ROOT|SKILL_DIR)\}/g, (m, f) => f.endsWith('.md') && !/^(agents|commands)\/|\/SKILL\.md$|^README\.md$/.test(f))));
+add('PATH-06', 'review', 'Absolute path: it exists on one machine only. Use a variable, unless it is an example.',
+  show(scan(/(?<![\w./-])(?:[A-Za-z]:[\\/]|\/(?:home|Users)\/)[\w.\\/-]+/g)));
+
+const skills = fs.existsSync(path.join(root, 'skills')) ? fs.readdirSync(path.join(root, 'skills')) : [];
+if (skills.length) {
+  const names = skills.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  add('NAME-01', 'review', 'Skill called without the plugin prefix (/plugin:skill).', show(scan(new RegExp(`(?<![\\w/:.}-])/(${names})(?![\\w/-])`, 'g'))));
+}
+
+add('COMP-01', 'error', 'Component inside .claude-plugin/: it does not load.',
+  files.filter((f) => /^\.claude-plugin\/.+\//.test(f)));
+add('COMP-02', 'error', 'Not loaded from a plugin: move the content to a skill or a hook.',
+  files.filter((f) => f === 'CLAUDE.md' || f.startsWith('rules/')));
+
+// Hooks come from hooks/hooks.json and from plugin.json, which holds an event map or the path of a hooks file.
+const readJson = (rel) => (fs.existsSync(path.join(root, rel)) ? JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8')) : {});
+const eventMaps = ['hooks/hooks.json', readJson('.claude-plugin/plugin.json').hooks ?? []].flat()
+  .map((h) => (typeof h === 'string' ? readJson(h).hooks ?? {} : h));
+const handlers = eventMaps.flatMap((m) => Object.values(m)).flat().flatMap((g) => g.hooks ?? []);
+add('HOOK-01', 'error', '${user_config.*} in a shell-form hook is rejected at run time: use args.',
+  handlers.filter((h) => !h.args && /\$\{user_config\./.test(h.command ?? '')).map((h) => h.command));
+
+if (source) {
+  const src = path.join(path.resolve(source), '.claude');
+  if (!fs.existsSync(src)) usage(`No .claude folder in ${source}`);
+  // hooks/x may have moved to scripts/x. settings.json is not a file to copy.
+  const left = walk(src, src).files.filter((f) => f !== 'settings.json'
+    && !fs.existsSync(path.join(root, f)) && !fs.existsSync(path.join(root, f.replace(/^hooks\//, 'scripts/'))));
+  const groups = {};
+  for (const f of left) (groups[f.includes('/') ? `${f.split('/')[0]}/` : f] ??= []).push(f);
+  const items = Object.entries(groups).map(([g, l]) => `.claude/${g} (${l.length})`);
+  for (const f of ['CLAUDE.md', '.mcp.json']) {
+    if (fs.existsSync(path.join(source, f)) && !fs.existsSync(path.join(root, f))) items.push(f);
+  }
+  add('CONV-01', 'review', 'In the project, without a counterpart in the plugin. Convert each one or announce it as not converted.', items);
+}
+
+const errors = findings.filter((x) => x.severity === 'error').length;
+console.log(JSON.stringify({ plugin: root, files: files.length, errors, findings }, null, 2));
+process.exitCode = errors ? 1 : 0;

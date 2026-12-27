@@ -1,0 +1,12 @@
+{
+  "name": "extension-builder",
+  "owner": { "name": "Quentin Tiercelin" },
+  "metadata": { "description": "Plugins to build and audit coding agent extensions." },
+  "plugins": [
+    {
+      "name": "extension-builder",
+      "source": "./",
+      "description": "Guided workflows to create, audit and package Claude Code skills, subagents, hooks and plugins."
+    }
+  ]
+}

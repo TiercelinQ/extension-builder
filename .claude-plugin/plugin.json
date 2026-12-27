@@ -1,0 +1,7 @@
+{
+  "name": "extension-builder",
+  "version": "1.0.0",
+  "description": "Guided workflows to create, audit and package Claude Code skills, subagents, hooks and plugins.",
+  "author": { "name": "Quentin Tiercelin" },
+  "license": "MIT"
+}

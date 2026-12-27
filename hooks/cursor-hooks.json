@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "command": "node ./scripts/check-edited-skill.mjs",
+        "matcher": "Write",
+        "timeout": 30
+      }
+    ]
+  }
+}
