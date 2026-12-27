@@ -69,6 +69,8 @@ Announce: script, configuration block and target file, test outside Claude, veri
 
 ### 3. Produce
 
+Run `claude --version` first and compare it with the minimum versions in "Limits". If it is older, propose the update, or leave the field out and say what is lost.
+
 Order: write the script, test it outside Claude (step 4, point 1), then add the configuration. A faulty policy hook that is already active can block the tools needed to repair it.
 
 Structure: `hooks` > event name > group (optional `matcher`) > `hooks` array of handlers.
@@ -119,6 +121,7 @@ Output, one approach per hook:
 
 Script:
 
+- Input on stdin, JSON: `tool_name` and `tool_input`, with `command` for Bash and PowerShell, `file_path` for Edit and Write. Other tools and events: check the hooks page.
 - Default: Node, same behavior on Windows, macOS and Linux. For a policy, start from `assets/policy-hook.mjs` (in this skill's folder) and adapt its `check` function. It blocks when it cannot decide.
 - Declare it in exec form, as in the example above. `onFailure` is for a policy only.
 - Bash with `jq` only if the user asks for it: check both with `command -v` before writing it. For a policy, start the script with `command -v jq >/dev/null || exit 2`, then `set -euo pipefail` and `trap 'exit 2' ERR`. The trap does not fire for a command inside an `if`: without the first line, a missing `jq` makes the hook exit 0 and everything passes.
@@ -128,7 +131,10 @@ Script:
 
 ### 4. Verify
 
-1. Outside Claude: `echo '{"tool_name":"Bash","tool_input":{"command":"ls"}}' | node hook.mjs; echo $?` on a case that must pass, a case that must block, and invalid JSON (a policy must exit 2). For a hook on commands, repeat with `"tool_name":"PowerShell"`. When the test runs in PowerShell, read `$LASTEXITCODE` instead of `$?`, which shows `False` for 1 and for 2.
+1. Outside Claude, with the input in a file of the system temp folder, for example `{"tool_name":"Bash","tool_input":{"command":"ls"}}`:
+   - Bash: `node hook.mjs < payload.json; echo $?`. PowerShell: `Get-Content payload.json -Raw | node hook.mjs; $LASTEXITCODE` (`<` does not work there, and `$?` shows `False` for 1 and for 2).
+   - Cases: one that must pass, one that must block, and invalid JSON (a policy must exit 2). For a hook on commands, repeat with `"tool_name":"PowerShell"`.
+   - Create the file with the Write tool. Never put the forbidden text in the test command: a hook that is already active would block that command, which looks like a successful test.
 2. Inside Claude: `/hooks` (the hook appears under the right event), then trigger the event. If the action is destructive or outward, use a target that is harmless when the hook lets it through and that the rule still covers: an empty folder created in the system temp folder, `git push --dry-run`. Same rule for the tests of step 5.
 3. `Ctrl+O` (transcript), or `claude --debug-file <file in the system temp folder>`.
 
@@ -152,4 +158,4 @@ End with: files modified, test commands, remaining uncertainties. For the single
 
 ## Limits
 
-Minimum Claude Code versions, from its changelog: `args` (exec form) 2.1.139, `onFailure` on `command` and `http` hooks 2.1.295, on `mcp_tool` hooks 2.1.328. Check `claude --version` before relying on them. The default timeouts and the list of events that accept `if` were not checked again: confirm them on the hooks page if the hook depends on them.
+Minimum Claude Code versions, from its changelog: `args` (exec form) 2.1.139, `onFailure` on `command` and `http` hooks 2.1.295, on `mcp_tool` hooks 2.1.328. The default timeouts and the list of events that accept `if` were not checked again: confirm them on the hooks page if the hook depends on them.
