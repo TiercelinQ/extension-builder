@@ -202,6 +202,9 @@ function auditOne(item, forbid) {
     if (/^[^'"|>[{&*!].*(:\s| #)/.test(v)) add('FM-09', 'conformity', 'minor', `${k} is unquoted and contains ": " or " #": invalid or truncated for a strict YAML parser, even if Claude Code accepts it.`, 'Quote the value or rephrase it.');
   }
 
+  const unclosed = Object.keys(f).filter((k) => f[k].startsWith('[') && !f[k].includes(']'));
+  if (unclosed.length) add('FM-10', 'reliability', 'major', `Unclosed "[" in: ${unclosed.join(', ')}. The YAML is invalid, and claude plugin validate accepts it.`, 'Close the list with "]".');
+
   const known = isSkill ? KNOWN_SKILL_FIELDS : KNOWN_AGENT_FIELDS;
   const unknown = Object.keys(f).filter((k) => !known.has(k));
   if (unknown.length) add('FM-05', 'conformity', 'minor', `Fields not in the known list: ${unknown.join(', ')}. Unknown fields are ignored without error (the list may be outdated).`, 'Check the field names against the docs.');
