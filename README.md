@@ -37,6 +37,8 @@ The plugin has the same content in both tools, and it helps build extensions for
 | `skill-auditor` (subagent) | Run the audit in a separate context and return only the report |
 | Hook after a file edit | When a `SKILL.md` changes, run the audit script and give the defects to the agent |
 
+**Full guide**: [English](docs/guide.en.md) | [Français](docs/guide.fr.md)
+
 The hook runs in every project where the plugin is enabled. It reads the edited skill, blocks nothing and sends nothing over the network.
 
 The skills answer in the language of the user. Their descriptions contain French keywords, so requests in French trigger them too.
