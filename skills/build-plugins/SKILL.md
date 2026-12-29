@@ -56,7 +56,7 @@ Ask everything in one message:
 
 ### 2. Plan
 
-Announce the target tree, the manifest, then the planned validation. Validation through `AskUserQuestion` (options: validate, modify, cancel; validate recommended) if scoping left open choices or the user's rules require plan approval, otherwise proceed.
+Announce the target tree, the manifest, the planned validation, then the sharing steps (section 6) of the distribution chosen at scoping. Validation through `AskUserQuestion` (options: validate, modify, cancel; validate recommended) if scoping left open choices or the user's rules require plan approval, otherwise proceed.
 
 ### 3. Produce
 
@@ -113,11 +113,11 @@ Steps 3 and 4, `/plugin` and `/mcp` are typed by the user: give the commands, an
 
 ### 6. Share
 
-Three routes, offered through `AskUserQuestion` if the distribution is not settled: a few people (folder or `.zip`), team marketplace, Anthropic directory. Read `references/sharing.md` before sharing by any route: it starts with a check for secrets and a confirmation.
+Three routes: a few people (folder or `.zip`), team marketplace, Anthropic directory. Follow the one chosen at scoping, or offer them through `AskUserQuestion` if none was. Read `references/sharing.md` before sharing by any route: it starts with a check for secrets and a confirmation.
 
 ### 7. Wrap-up
 
-End with: tree created, validation and loading commands, remaining uncertainties. For the single next step, use `AskUserQuestion` with the possible follow-ups as options (for example share it, run `claude plugin eval`, nothing more), recommended one first.
+End with: tree created, validation and loading commands, steps not done yet (sharing included), remaining uncertainties. For the single next step, use `AskUserQuestion` with the possible follow-ups as options (for example share it, run `claude plugin eval`, nothing more), recommended one first.
 
 ### 8. Troubleshooting
 

@@ -1,6 +1,6 @@
 # Conversion from `.claude/`
 
-Work in a new `my-plugin/` folder. The project's own files are not modified before step 8.
+Work in a new `my-plugin/` folder. The project's own files are not modified before step 9.
 
 1. Inventory: list the first level of `.claude/`, plus `.mcp.json` and `CLAUDE.md` at the project root. Give each entry a destination from the table, or "not converted" with the reason, and show the result in the plan.
 
@@ -24,5 +24,6 @@ Work in a new `my-plugin/` folder. The project's own files are not modified befo
 4. Rename the calls between skills: `/other-skill` becomes `/my-plugin:other-skill`.
 5. Rules that must always apply: ask with `AskUserQuestion` between `one skill per theme` (loaded only when it triggers), `short CLAUDE.md in each project` (always loaded, copied by hand), `SessionStart hook` (close to permanent, to test first).
 6. Check: run the `check-plugin.mjs` command of SKILL.md, section 4, on `my-plugin` with `--source .` added. Fix every `error`, decide on every `review`, run it again until no error is left.
-7. Test (SKILL.md, section 4). Until step 8, a hook present in both places runs twice: expected.
-8. Ask with `AskUserQuestion` before touching the originals: `move to .claude-backup/` (Recommended), `keep`. To move: copy `settings.json` to the backup first, then remove only its `hooks` key, and move only the files that were converted. Never delete them. Rules and other entries that were not converted stay in place.
+7. Test (SKILL.md, section 4). Until step 9, a hook present in both places runs twice: expected.
+8. If a distribution was chosen at scoping, share the plugin (SKILL.md, section 6), or list this step as not done.
+9. Ask with `AskUserQuestion` before touching the originals: `keep` or `move to .claude-backup/`. Once they are moved, the project loses these hooks, skills and agents unless the plugin is installed (`--plugin-dir` lasts one session). Recommend `keep` as long as `claude plugin list` does not show the plugin, the move after that, and state this consequence in the option. To move: copy `settings.json` to the backup first, then remove only its `hooks` key, and move only the files that were converted. Never delete them. Rules and other entries that were not converted stay in place.

@@ -267,6 +267,8 @@ The agent writes the script and tests it outside Claude first, then adds the con
 2. Trigger one action that must be blocked and one that must pass. For a deletion, use an empty temporary folder.
 3. For a policy, break the hook on purpose (missing script) and check that the action is blocked. The skill copies your settings file first, and restores it right after.
 
+After a change of the settings, the first command can still run with the old configuration. Run the same test again before you conclude.
+
 A rule on the text of a command prevents mistakes, not a deliberate bypass: `rm -r -f` is not recognized by the template. For a strict ban, add a `deny` permission.
 
 ## 6. Create, convert or share a plugin
@@ -326,7 +328,7 @@ The skill works in a new folder and leaves your files as they are until the last
 | Permissions and environment variables | Not converted: to be set in each project |
 | `.env`, `secrets/`, `settings.local.json` | Never opened, never copied |
 
-At the end, it asks what to do with the originals: move them to `.claude-backup/` (recommended) or keep them. It never deletes them.
+At the end, it asks what to do with the originals: keep them, or move them to `.claude-backup/`. It never deletes them. Keep them until the plugin is installed: once they are moved, the project no longer has its hooks, skills and subagents without it, and `--plugin-dir` loads the plugin for one session only.
 
 ### Checks
 
@@ -342,7 +344,7 @@ At the end, it asks what to do with the originals: move them to `.claude-backup/
 | A team or the public | A Git repository that contains `.claude-plugin/marketplace.json` |
 | The Anthropic directory | A plugin with a README, a license and preferably an icon, submitted for review |
 
-Before any sharing, the skill looks for secrets and links, shows the list of files and asks for your approval. A secret that was already published must be revoked: deleting it is not enough.
+The route you choose at the start is part of the plan. Before any sharing, the skill looks for secrets and links, shows the list of files and asks for your approval. A secret that was already published must be revoked: deleting it is not enough.
 
 ## 7. Audit a skill or a subagent
 
@@ -547,4 +549,4 @@ Its scripts and its hook send nothing over the network. The conversation itself 
 **How do I report a mistake?**
 Open an issue on the [GitHub repository](https://github.com/TiercelinQ/extension-builder/issues), with the version shown by `claude plugin list`.
 
-<!-- guide-check: 55746efc6751344b -->
+<!-- guide-check: 7ea9f6c5b5398ba3 -->
