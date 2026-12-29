@@ -31,37 +31,41 @@ const add = (id, severity, message, items) => {
   if (items.length) findings.push({ id, severity, count: items.length, message, items: items.slice(0, MAX_SHOWN) });
 };
 
-// Private files and folders are listed by name and never opened.
-const links = [];
-function walk(dir, base, files = [], hidden = []) {
+// Private files and folders are listed by name and never opened. Links are never followed: the target may be private.
+function walk(dir, base, found = { files: [], hidden: [], links: [], skipped: [] }) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === 'node_modules' || e.name === '.git' || e.name === '__pycache__') continue;
     const full = path.join(dir, e.name);
     const rel = path.relative(base, full).split(path.sep).join('/');
-    if (PRIVATE.test(e.name)) hidden.push(rel);
-    else if (e.isSymbolicLink() && !fs.statSync(full, { throwIfNoEntry: false })?.isFile()) links.push(rel);
-    else if (e.isDirectory()) walk(full, base, files, hidden);
-    else files.push(rel);
+    if (e.name === '__pycache__' || rel === '.git') continue;
+    if (e.name === 'node_modules' || e.name === '.git') found.skipped.push(rel);
+    else if (PRIVATE.test(e.name)) found.hidden.push(rel);
+    else if (e.isSymbolicLink()) found.links.push(rel);
+    else if (e.isDirectory()) walk(full, base, found);
+    else found.files.push(rel);
   }
-  return { files, hidden };
+  return found;
 }
 
-const { files, hidden } = walk(root, root);
+const { files, hidden, links, skipped } = walk(root, root);
 add('SHIP-01', 'error', 'Private files in the plugin (not opened). Remove them before sharing.', hidden);
 
-add('LINK-01', 'review', 'Link to a folder, or broken link: its content was not checked.', links);
+add('LINK-01', 'review', 'Link, not followed: the content of its target was not checked.', links);
 
 // Every file without a NUL byte is text: a script in bin/ often has no extension.
-const texts = files.map((f) => [f, fs.readFileSync(path.join(root, f))])
-  .filter(([, b]) => !b.includes(0)).map(([f, b]) => [f, b.toString('utf8')]);
-const scan = (re, keep = () => true) => texts.flatMap(([f, t]) => [...t.matchAll(re)]
+const contents = files.map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')]);
+const texts = contents.filter(([, t]) => !t.includes('\0'));
+// Secrets are searched in the other files too, also without their NUL bytes: this reads the ASCII text of UTF-16.
+const withoutNul = contents.filter(([, t]) => t.includes('\0')).map(([f, t]) => [f, t.replaceAll('\0', '')]);
+const scan = (re, keep = () => true, from = texts) => from.flatMap(([f, t]) => [...t.matchAll(re)]
   .filter((m) => keep(m, f))
   .map((m) => ({ f, line: t.slice(0, m.index).split('\n').length, text: m[0] })));
+const scanAll = (re) => scan(re, undefined, [...contents, ...withoutNul]);
 const show = (hits) => [...new Set(hits.map((h) => `${h.f}:${h.line} ${h.text}`))];
 const where = (hits) => [...new Set(hits.map((h) => `${h.f}:${h.line}`))];
 
-add('SHIP-02', 'error', 'Secret found. Revoke it, then use userConfig with "sensitive": true.', where(scan(TOKEN)));
-add('SHIP-03', 'review', 'Possible secret, or an example value.', where(scan(ASSIGNED)));
+add('SHIP-02', 'error', 'Secret found. Revoke it, then use userConfig with "sensitive": true.', where(scanAll(TOKEN)));
+add('SHIP-03', 'review', 'Possible secret, or an example value.', where(scanAll(ASSIGNED)));
+add('SHIP-04', 'review', 'Folder not checked: do not ship it, or check its content by hand.', skipped);
 
 // A variable is not replaced in these files: PATH-05 lists them, PATH-01 and PATH-02 skip them.
 const readAsIs = (f) => f.endsWith('.md') && !/^(agents|commands)\/|\/SKILL\.md$|^README\.md$/.test(f);
@@ -104,17 +108,20 @@ const readJson = (rel, base = root) => {
 };
 const eventMaps = ['hooks/hooks.json', readJson('.claude-plugin/plugin.json').hooks ?? []].flat()
   .map((h) => (typeof h === 'string' ? readJson(h).hooks ?? {} : h));
-const handlers = eventMaps.flatMap((m) => Object.values(m)).flat().flatMap((g) => g.hooks ?? []);
+// A command may hold a secret: a hook is shown by its position, never by its text.
+const handlers = eventMaps.flatMap((m) => Object.entries(m)).flatMap(([event, groups]) => [groups].flat()
+  .flatMap((g, i) => (g.hooks ?? []).map((h, j) => ({ ...h, at: `${event}, group ${i + 1}, hook ${j + 1}` }))));
 add('HOOK-01', 'error', '${user_config.*} in a shell-form hook is rejected at run time: use args.',
-  handlers.filter((h) => !h.args && /\$\{user_config\./.test(h.command ?? '')).map((h) => h.command));
+  handlers.filter((h) => !h.args && /\$\{user_config\./.test(h.command ?? '')).map((h) => h.at));
 add('HOOK-02', 'review', 'Relative path in a hook: it starts from the project of the user, not from the plugin. Use ${CLAUDE_PLUGIN_ROOT}/...',
-  handlers.map((h) => [h.command, ...(h.args ?? [])].join(' ')).filter((c) => /(?:^|[\s"'])(?:\.{1,2}|scripts|hooks|bin)\//.test(c)));
+  handlers.filter((h) => /(?:^|[\s"'])(?:\.{1,2}|scripts|hooks|bin)\//.test([h.command, ...(h.args ?? [])].join(' '))).map((h) => h.at));
 
 if (source) {
   const src = path.join(path.resolve(source), '.claude');
   if (!fs.existsSync(src)) usage(`No .claude folder in ${source}`);
   // hooks/x may have moved to scripts/x. settings.json is not a file to copy.
-  const left = walk(src, src).files.filter((f) => f !== 'settings.json'
+  const inSource = walk(src, src);
+  const left = [...inSource.files, ...inSource.links].filter((f) => f !== 'settings.json'
     && !fs.existsSync(path.join(root, f)) && !fs.existsSync(path.join(root, f.replace(/^hooks\//, 'scripts/'))));
   const groups = {};
   for (const f of left) (groups[f.includes('/') ? `${f.split('/')[0]}/` : f] ??= []).push(f);

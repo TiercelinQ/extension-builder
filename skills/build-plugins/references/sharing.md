@@ -2,7 +2,7 @@
 
 ## Before any share
 
-1. Run the `check-plugin.mjs` command of SKILL.md, section 4, on the plugin. No share while a `SHIP-*` finding is open. Never print the value of a secret, give its file and line. A secret already committed or sent must be revoked, not only removed.
+1. Run the `check-plugin.mjs` command of SKILL.md, section 4, on the plugin. No share while a `SHIP-*` or `LINK-*` finding is open. Never print the value of a secret, give its file and line. A secret already committed or sent must be revoked, not only removed.
 2. Show the list of the files that will be shared and ask for confirmation with `AskUserQuestion`. A published file can be copied by others: removing it later is not enough.
 
 ## A few people
