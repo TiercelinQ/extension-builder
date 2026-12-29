@@ -25,9 +25,11 @@ const KNOWN_AGENT_FIELDS = new Set([
 const WEIGHTS = { effectiveness: 3, reliability: 2, security: 2, flexibility: 1, maintainability: 1, conformity: 1, cost: 1 };
 const SEVERITIES = ['blocker', 'major', 'minor'];
 const UNMEASURED_MAX = 4; // effectiveness ceiling when no real run was observed
-const SKIP_DIRS = new Set(['node_modules', '.git', 'secrets']);
 // Listed by name, never opened.
 const PRIVATE_FILE = /(^|\/)(\.env(\.[^/]+)?|id_(rsa|ed25519)|[^/]+\.(pem|key|pfx|p12))$/i;
+
+// Hidden in the excerpts. Broad on purpose: an excerpt that hides too much costs nothing.
+const SENSITIVE = /\b(?:sk-|gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|AIza|AKIA)[\w-]+|(?:key|secret|password|token)["']?\s*[:=]\s*["']?[^\s"'`]+|\b(?:Bearer|Basic)\s+[^\s"'`]+|:\/\/[^\s\/@]+@/gi;
 
 // id, severity, regex, message, fix. "review" when the text may only document the pattern.
 const SECURITY_PATTERNS = [
@@ -136,24 +138,33 @@ function parseFrontmatter(text) {
   return { present: true, closed: true, fields, raw, body: lines.slice(end + 1).join('\n'), bodyStart: end + 1 };
 }
 
-function listFiles(dir, base = dir) {
-  const out = [];
+// Links are listed and never followed: the target may be private, missing or a parent folder.
+function listFiles(dir, base = dir, found = { files: [], links: [], secrets: [], skipped: [] }) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (SKIP_DIRS.has(e.name)) continue;
     const full = path.join(dir, e.name);
-    if (e.isDirectory() || (e.isSymbolicLink() && fs.statSync(full).isDirectory())) out.push(...listFiles(full, base));
-    else out.push(path.relative(base, full).split(path.sep).join('/'));
+    const rel = path.relative(base, full).split(path.sep).join('/');
+    if (rel === '.git') continue;
+    if (e.name === 'node_modules' || e.name === '.git') found.skipped.push(rel);
+    else if (e.name === 'secrets') found.secrets.push(rel);
+    else if (e.isSymbolicLink() && rel !== 'SKILL.md') found.links.push(rel);
+    else if (e.isDirectory()) listFiles(full, base, found);
+    else found.files.push(rel);
   }
-  return out;
+  return found;
 }
 
 const tokens = (s) => Math.ceil(s.length / 4);
 const isBuildArtifact = (rel) => /(^|\/)__pycache__\//.test(rel) || /\.py[co]$/.test(rel);
+const lineOf = (content, index, lineOffset = 0) => lineOffset + content.slice(0, index).split('\n').length;
+// The mask keeps the length, so the index of a hit stays valid.
+const mask = (s) => s.replace(SENSITIVE, (m) => '*'.repeat(m.length));
+const nameSome = (list) => `${list.slice(0, 5).join(', ')}${list.length > 5 ? ', ...' : ''}`;
 // Up to 3 locations with an excerpt, so a reviewer can dismiss data or code without opening the file.
 function locate(rel, content, hits, lineOffset = 0) {
+  const masked = mask(content);
   const where = hits.slice(0, 3).map((h) => {
-    const line = lineOffset + content.slice(0, h.index).split('\n').length;
-    const excerpt = content.slice(Math.max(0, h.index - 15), h.index + h[0].length + 15).replace(/\s+/g, ' ').trim();
+    const line = lineOf(content, h.index, lineOffset);
+    const excerpt = masked.slice(Math.max(0, h.index - 15), h.index + h[0].length + 15).replace(/\s+/g, ' ').trim();
     return `${rel}:${line} "${excerpt}"`;
   });
   return `${where.join('; ')}${hits.length > 3 ? '; ...' : ''}`;
@@ -236,9 +247,12 @@ function auditOne(item, forbid) {
     if (posix.length) add('PORT-01', 'reliability', 'review', `Body relies on ${posix.join(', ')}, not available everywhere (Windows, minimal images), and compatibility is not set.`, 'Check they are installed, give a fallback, or declare compatibility.');
   }
 
-  for (const m of body.matchAll(/!`([^`\n]+)`/g)) {
-    if (/\$(ARGUMENTS|\d)/.test(m[1])) add('SEC-05', 'security', 'major', `Injection !\`${m[1]}\` puts user arguments in a shell command that runs before any review.`, 'Pass the arguments to a script that validates them, or drop the injection.');
-    if (!/\|\|\s*true/.test(m[1])) add('BODY-05', 'reliability', 'review', `Injection !\`${m[1]}\` cancels the invocation if it exits non-zero.`, 'Append || true if a non-zero code is expected.');
+  // The command is not quoted: it may hold a secret.
+  const injected = body.replaceAll('\0', '');
+  for (const m of injected.matchAll(/!`([^`\n]+)`/g)) {
+    const at = `${path.basename(item.file)}:${lineOf(injected, m.index, fm.bodyStart)}`;
+    if (/\$(ARGUMENTS|\d)/.test(m[1])) add('SEC-05', 'security', 'major', `Injection at ${at} puts user arguments in a shell command that runs before any review.`, 'Pass the arguments to a script that validates them, or drop the injection.');
+    if (!/\|\|\s*true/.test(m[1])) add('BODY-05', 'reliability', 'review', `Injection at ${at} cancels the invocation if it exits non-zero.`, 'Append || true if a non-zero code is expected.');
   }
 
   if (isSkill) {
@@ -267,22 +281,26 @@ function auditOne(item, forbid) {
   // Files of a skill folder
   let files = [];
   let scripts = [];
+  let secrets = [];
   if (isSkill) {
-    const all = listFiles(item.dir);
+    const { files: all, links, skipped, ...found } = listFiles(item.dir);
+    secrets = found.secrets;
+    if (links.length) add('LINK-01', 'security', 'review', `${links.length} link(s) not followed, content not checked: ${nameSome(links)}.`, 'Replace the link with the file, or check its target.');
+    if (skipped.length) add('SEC-08', 'security', 'review', `Folder(s) not checked: ${nameSome(skipped)}.`, 'Remove them from the skill, or check their content by hand.');
     const artifacts = all.filter(isBuildArtifact);
     if (artifacts.length) add('REF-03', 'maintainability', 'minor', `${artifacts.length} build artifact(s) (__pycache__/, .pyc) in the skill folder.`, 'Delete them: they are regenerated when the scripts run.');
     files = all.filter((x) => !isBuildArtifact(x));
     scripts = files.filter((x) => x.startsWith('scripts/'));
   }
 
-  const privateFiles = files.filter((x) => PRIVATE_FILE.test(x));
-  if (privateFiles.length) add('SEC-07', 'security', 'review', `Private file(s) in the skill folder, not opened: ${privateFiles.slice(0, 5).join(', ')}${privateFiles.length > 5 ? ', ...' : ''}.`, 'If they are real: remove them, and revoke any key already shared.');
+  const privateFiles = [...files.filter((x) => PRIVATE_FILE.test(x)), ...secrets];
+  if (privateFiles.length) add('SEC-07', 'security', 'review', `Private file(s) in the skill folder, not opened: ${nameSome(privateFiles)}.`, 'If they are real: remove them, and revoke any key already shared.');
 
-  // Text files of the skill (or the agent file), read once. Without a NUL byte, a file is text whatever its extension.
-  const texts = isSkill
-    ? files.filter((x) => !PRIVATE_FILE.test(x)).map((x) => [x, fs.readFileSync(path.join(item.dir, x))])
-      .filter(([, b]) => !b.includes(0)).map(([x, b]) => [x, x === 'SKILL.md' ? text : b.toString('utf8')])
+  // Files of the skill (or the agent file), read once. Without a NUL byte, a file is text whatever its extension.
+  const contents = isSkill
+    ? files.filter((x) => !PRIVATE_FILE.test(x)).map((x) => [x, x === 'SKILL.md' ? text : fs.readFileSync(path.join(item.dir, x), 'utf8')])
     : [[path.basename(item.file), text]];
+  const texts = contents.filter(([, content]) => !content.includes('\0'));
 
   if (isSkill) {
     // "@references/x.md" may also point to the folder that holds skills/, usually .claude.
@@ -308,16 +326,34 @@ function auditOne(item, forbid) {
   }
 
   // Secrets and forbidden patterns.
-  for (const [rel, content] of texts) {
-const linesOf = (re) => [...content.matchAll(re)].slice(0, 3).map((h) => content.slice(0, h.index).split('\n').length).join(', ');
+  for (const [rel, content] of contents) {
+    const binary = content.includes('\0');
+    // A file with NUL bytes is also searched without them: this reads the ASCII text of UTF-16.
+    const versions = binary ? [content, content.replaceAll('\0', '')] : [content];
+    const search = (re) => {
+      for (const v of versions) {
+        const hits = [...v.matchAll(re)];
+        if (hits.length) return { v, hits };
+      }
+      return { v: content, hits: [] };
+    };
+    const linesOf = (re) => {
+      const { v, hits } = search(re);
+      return hits.slice(0, 3).map((h) => lineOf(v, h.index)).join(', ');
+    };
     const certain = linesOf(/\bsk-[A-Za-z0-9_-]{20,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bglpat-[\w-]{20,}|\bxox[abeprs]-[\w-]{10,}|\bAIza[\w-]{30,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/g);
     const likely = linesOf(/(?:(?:api[_-]?key|[_-]key|secret|password|token)["']?\s*[:=]\s*['"]?|\bBearer\s+)[A-Za-z0-9_-]{16,}/gi);
     if (certain) add('SEC-01', 'security', 'blocker', `Secret in ${rel}, line(s) ${certain}.`, 'Revoke it, remove it and use an environment variable.');
     else if (likely) add('SEC-01', 'security', 'review', `Possible secret in ${rel}, line(s) ${likely}.`, 'If it is real: revoke it, remove it and use an environment variable.');
     for (const [id, severity, re, message, fix] of SECURITY_PATTERNS) {
-      const hits = [...content.matchAll(re)];
-      if (hits.length) add(id, 'security', severity, `${message}: ${locate(rel, content, hits)}.`, fix);
+      const { v, hits } = search(re);
+      if (!hits.length) continue;
+      // SEC-02 matches a whole command, which may hold a secret: lines only.
+      const where = id === 'SEC-02' ? `${rel}, line(s) ${linesOf(re)}` : locate(rel, v, hits);
+      // Random bytes of an image can look like a hidden character: a person decides.
+      add(id, 'security', binary && rel !== 'SKILL.md' ? 'review' : severity, `${message}: ${where}.`, fix);
     }
+    if (binary) continue;
     for (const re of forbid) {
       re.lastIndex = 0;
       const hits = [...content.matchAll(re)];
