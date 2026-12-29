@@ -33,7 +33,7 @@ The first command refreshes the list of versions, the second one installs the ne
 ## Install in Cursor
 
 - Teams and Enterprise plans: import this repository as a team marketplace, then install the plugin from **Customize**.
-- Any plan: clone this repository into `~/.cursor/plugins/local/extension-builder`, then run **Developer: Reload Window**.
+- Any plan: clone this repository into `~/.cursor/plugins/local/extension-builder`, then run **Developer: Reload Window**. To update, run `git pull` in that folder, then **Developer: Reload Window** again.
 
 The plugin has the same content in both tools, and it helps build extensions for Claude Code. In Cursor, call a skill without the prefix (`/build-hooks`). The Cursor files follow the official documentation and have not been tested in the application yet.
 
