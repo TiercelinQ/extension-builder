@@ -136,6 +136,7 @@ Script:
    - Cases: one that must pass, one that must block, and invalid JSON (a policy must exit 2). For a hook on commands, repeat with `"tool_name":"PowerShell"`.
    - Create the file with the Write tool. Never put the forbidden text in the test command: a hook that is already active would block that command, which looks like a successful test.
 2. Inside Claude: `/hooks` (the hook appears under the right event), then trigger the event. If the action is destructive or outward, use a target that is harmless when the hook lets it through and that the rule still covers: an empty folder created in the system temp folder, `git push --dry-run`. Same rule for the tests of step 5.
+   After a change of the configuration, the first command can still run with the old one: run the same test again before you conclude, here and in step 5.
 3. `Ctrl+O` (transcript), or `claude --debug-file <file in the system temp folder>`.
 
 ### 5. Test with the user

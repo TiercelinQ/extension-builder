@@ -267,6 +267,8 @@ L'agent écrit le script et le teste d'abord hors de Claude, puis il ajoute la c
 2. Déclenche une action qui doit être bloquée et une qui doit passer. Pour une suppression, utilise un dossier temporaire vide.
 3. Pour une interdiction, casse le hook exprès (script absent) et vérifie que l'action est bloquée. Le skill copie d'abord ton fichier de réglages, et le restaure juste après.
 
+Après un changement de réglages, la première commande peut encore utiliser l'ancienne configuration. Relance le même essai avant de conclure.
+
 Une règle sur le texte d'une commande évite les erreurs, pas un contournement volontaire : le modèle ne reconnaît pas `rm -r -f`. Pour une interdiction stricte, ajoute une permission `deny`.
 
 ## 6. Créer, convertir ou partager un plugin
@@ -326,7 +328,7 @@ Le skill travaille dans un nouveau dossier et laisse tes fichiers tels quels jus
 | Permissions et variables d'environnement | Non converties : à régler dans chaque projet |
 | `.env`, `secrets/`, `settings.local.json` | Jamais ouverts, jamais copiés |
 
-À la fin, il demande que faire des originaux : les déplacer dans `.claude-backup/` (recommandé) ou les garder. Il ne les supprime jamais.
+À la fin, il demande que faire des originaux : les garder, ou les déplacer dans `.claude-backup/`. Il ne les supprime jamais. Garde-les tant que le plugin n'est pas installé : une fois déplacés, le projet n'a plus ses hooks, skills et sous-agents sans lui, et `--plugin-dir` ne charge le plugin que pour une session.
 
 ### Contrôles
 
@@ -342,7 +344,7 @@ Le skill travaille dans un nouveau dossier et laisse tes fichiers tels quels jus
 | Une équipe ou le public | Un dépôt Git qui contient `.claude-plugin/marketplace.json` |
 | L'annuaire d'Anthropic | Un plugin avec un README, une licence et de préférence une icône, soumis à une revue |
 
-Avant tout partage, le skill cherche les secrets et les liens, montre la liste des fichiers et demande ton accord. Un secret déjà publié doit être révoqué : le supprimer ne suffit pas.
+La voie choisie au départ fait partie du plan. Avant tout partage, le skill cherche les secrets et les liens, montre la liste des fichiers et demande ton accord. Un secret déjà publié doit être révoqué : le supprimer ne suffit pas.
 
 ## 7. Auditer un skill ou un sous-agent
 
@@ -547,4 +549,4 @@ Ses scripts et son hook n'envoient rien sur le réseau. La conversation elle-mê
 **Comment signaler une erreur ?**
 Ouvre une issue sur le [dépôt GitHub](https://github.com/TiercelinQ/extension-builder/issues), avec la version affichée par `claude plugin list`.
 
-<!-- guide-check: 55746efc6751344b -->
+<!-- guide-check: 7ea9f6c5b5398ba3 -->
