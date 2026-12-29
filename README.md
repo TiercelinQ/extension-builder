@@ -19,6 +19,17 @@ claude plugin marketplace add TiercelinQ/extension-builder
 claude plugin install extension-builder@extension-builder
 ```
 
+### Update
+
+If the plugin is already installed, run both commands in this order, then start a new session:
+
+```
+claude plugin marketplace update extension-builder
+claude plugin update extension-builder@extension-builder
+```
+
+The first command refreshes the list of versions, the second one installs the new version. To see your version, run `claude plugin list`. The badge at the top of this page shows the latest one.
+
 ## Install in Cursor
 
 - Teams and Enterprise plans: import this repository as a team marketplace, then install the plugin from **Customize**.
